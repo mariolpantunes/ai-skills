@@ -77,6 +77,9 @@ def problems(d: Path) -> list[tuple[str, str]]:
     if h.get("name") != d.name:
         out.append(("error", f"header name {h.get('name')!r} differs from folder {d.name!r}"))
     desc = h.get("description", "")
+    raw = re.search(r"(?m)^description:[ \t]*(.*)$", text)
+    if raw and raw.group(1) and raw.group(1)[0] not in "\"'|>" and re.search(r": |\s#", raw.group(1)):
+        out.append(("error", "description has ': ' or ' #' and is not in quotes: invalid YAML, goose skips the skill; put the whole description in double quotes"))
     if not desc:
         out.append(("error", "no description in the header"))
     elif len(desc) > 300:

@@ -5,6 +5,9 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 ## [Unreleased]
 
 ### Fixed
+- `skills.py check` and `edit` refuse an unquoted description holding `: ` (invalid YAML: goose skipped such skills); found on winpc-6 with a real model.
+
+### Fixed
 - `powerbi-starter`: the description is quoted; the unquoted `: ` made the header invalid YAML and goose skipped the skill.
 - Skill wording is agent-neutral (`office-checklist`, `write-a-skill`); goose install steps added.
 
