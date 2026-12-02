@@ -4,8 +4,12 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 
 ## [Unreleased]
 
+### Fixed
+- `powerbi-starter`: the description is quoted; the unquoted `: ` made the header invalid YAML and goose skipped the skill.
+- Skill wording is agent-neutral (`office-checklist`, `write-a-skill`); goose install steps added.
+
 ### Added
-- `write-a-skill` rewritten as a script-free skill: Claude writes `<name>/SKILL.md` by hand-writable rules, with a checklist, install steps (ZIP upload in Claude Desktop, folder in Claude Code) and a merge rule. No Python needed.
+- `write-a-skill` manages skills with `scripts/skills.py` (add, update, merge, remove with archive, restore, check, package, install; standard library only, tested on Windows and Linux). Default folder `~/.agents/skills` (goose), else `~/.claude/skills`; `--root` or `AI_SKILLS` overrides. Tests: `tests/test_skills_manager.py`.
 - Automatic detection of names, organisations, labelled ids (NISS, SNS, ID documents) and birth dates (`pii_auto.py`: context rules + local spaCy Portuguese NER, aliases, review file `terms.auto.txt`); PDF normalisation (`normalize.py`, PyMuPDF layout analysis); `restore --docx` writes the real-value summary as a Word file. Tests: `tests/test_auto.py`.
 - `install.ps1 -Agent goose|both`: installs goose Desktop (winget `AgenticAIFoundation.gooseDesktop`), links the skills into `~\.agents\skills`, copies the global instructions to goose's `.goosehints` (a different existing file is kept as `.bak`), and with `-RegisterMcp` adds the masked-reader extension to goose's `config.yaml` (backup first; needs goose started once). Run on Windows 11 over SSH; the live model call was not tested.
 - `masked_reader.py`: MCP server that returns only masked text (5 tools, no restore); `install.ps1 -RegisterMcp`; tests; verified in Claude Code, goose and on Windows 11.

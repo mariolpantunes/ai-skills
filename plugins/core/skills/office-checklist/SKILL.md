@@ -1,6 +1,6 @@
 ---
 name: office-checklist
-description: Final check of a draft, table or summary against its sources, listing every claim, its source and what is missing. Use before the user sends, saves or shares anything Claude produced.
+description: Final check of a draft, table or summary against its sources, listing every claim, its source and what is missing. Use before the user sends, saves or shares anything the agent produced.
 ---
 
 # Office checklist

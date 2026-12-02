@@ -1,6 +1,6 @@
 ---
 name: powerbi-starter
-description: Builds a Power BI Project (.pbip) from a checked clean CSV: a model with measures and a one-page report with a card and a bar chart, to open in Power BI Desktop on Windows. Use when the user wants a Power BI report, dashboard or model from a table.
+description: "Builds a Power BI Project (.pbip) from a checked clean CSV: a model with measures and a one-page report with a card and a bar chart, to open in Power BI Desktop on Windows. Use when the user wants a Power BI report, dashboard or model from a table."
 ---
 
 # Power BI starter
