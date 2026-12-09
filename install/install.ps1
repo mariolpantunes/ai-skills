@@ -6,13 +6,13 @@
 #   ai\work\masked        masked copies: the folder you give to Claude
 #   ai\tools, hints       masking tools and the hint files to paste
 # For goose it also installs the course MCP servers and registers them switched off (see README.md; -SkipMcp to skip).
-# Run:  powershell -ExecutionPolicy Bypass -File install.ps1 [-Agent claude|goose|both] [-Source <git url or folder>] [-WithCli] [-SkipMcp]
+# Run:  powershell -ExecutionPolicy Bypass -File install.ps1 [-Agent goose|claude|both] [-Source <git url or folder>] [-WithCli] [-SkipMcp]
 # Windows PowerShell 5.1 compatible; plain ASCII on purpose.
 param(
     [string]$Source  = 'https://github.com/mariolpantunes/ai-skills',
     [string]$RepoDir = (Join-Path $env:USERPROFILE 'ai-skills'),
     [string]$AiHome  = (Join-Path $env:USERPROFILE 'ai'),  # not Documents: OneDrive may sync it
-    [ValidateSet('claude','goose','both')][string]$Agent = 'claude',   # which agent app to set up
+    [ValidateSet('claude','goose','both')][string]$Agent = 'goose',   # which agent app to set up
     [switch]$WithCli,
     [switch]$RegisterMcp,   # add the masked-reader MCP server to the agent config (backs it up first)
     [switch]$SkipApps,
@@ -30,12 +30,49 @@ function Todo($m) { Write-Host "  [todo] $m" -ForegroundColor Yellow; $script:to
 function Refresh-Path {
     $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
 }
+# Managed PCs: nothing may ask for administrator rights, so every install is per user (--scope user).
+# Returns $false when the package has no per-user installer or winget fails; the caller falls back or lists a todo.
 function Winget-Install($id, $label) {
     if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { throw 'winget not found: install App Installer from the Microsoft Store.' }
-    winget install -e --id $id --accept-source-agreements --accept-package-agreements --silent
+    winget install -e --id $id --scope user --accept-source-agreements --accept-package-agreements --silent
     # 0 = installed, -1978335189 = already installed / no update
-    if ($LASTEXITCODE -notin 0, -1978335189) { throw "winget install $id failed ($LASTEXITCODE)" }
+    if ($LASTEXITCODE -notin 0, -1978335189) { Write-Host "  winget could not install $id per user ($LASTEXITCODE)" -ForegroundColor Yellow; return $false }
     Refresh-Path
+    return $true
+}
+function Add-UserPath($dir) {
+    $p = [Environment]::GetEnvironmentVariable('Path', 'User')
+    if (($p -split ';') -notcontains $dir) { [Environment]::SetEnvironmentVariable('Path', ($p.TrimEnd(';') + ';' + $dir), 'User') }
+    Refresh-Path
+}
+function Get-Zip($url, $destDir) {   # download a zip and unpack it so that $destDir holds the content
+    $tmp = Join-Path $env:TEMP ('ai-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $tmp | Out-Null
+    Invoke-WebRequest -Uri $url -OutFile "$tmp\a.zip" -UseBasicParsing -Headers @{ 'User-Agent' = 'ai-skills-install' }
+    Expand-Archive -Path "$tmp\a.zip" -DestinationPath "$tmp\x"
+    $inner = @(Get-ChildItem "$tmp\x")
+    if (Test-Path $destDir) { Remove-Item $destDir -Recurse -Force }
+    New-Item -ItemType Directory -Path (Split-Path $destDir) -Force | Out-Null
+    if ($inner.Count -eq 1 -and $inner[0].PSIsContainer) { Move-Item $inner[0].FullName $destDir } else { Move-Item "$tmp\x" $destDir }
+    Remove-Item $tmp -Recurse -Force
+}
+function Install-NodeUser {   # Node.js LTS zip into %LOCALAPPDATA%\Programs\nodejs (the winget package is a machine-wide MSI)
+    $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' }
+    $v = (Invoke-RestMethod 'https://nodejs.org/dist/index.json' -UseBasicParsing | Where-Object { $_.lts } | Select-Object -First 1).version
+    $dest = Join-Path $env:LOCALAPPDATA 'Programs\nodejs'
+    Get-Zip "https://nodejs.org/dist/$v/node-$v-win-$arch.zip" $dest
+    Add-UserPath $dest
+    return (Test-Path (Join-Path $dest 'npx.cmd'))
+}
+function Install-GitUser {    # MinGit zip into %LOCALAPPDATA%\Programs\MinGit (the Git.Git package is machine-wide)
+    $rel = Invoke-RestMethod 'https://api.github.com/repos/git-for-windows/git/releases/latest' -UseBasicParsing -Headers @{ 'User-Agent' = 'ai-skills-install' }
+    $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { '64-bit' }
+    $asset = $rel.assets | Where-Object { $_.name -like "MinGit-*-$arch.zip" -and $_.name -notlike '*busybox*' } | Select-Object -First 1
+    if (-not $asset) { return $false }
+    $dest = Join-Path $env:LOCALAPPDATA 'Programs\MinGit'
+    Get-Zip $asset.browser_download_url $dest
+    Add-UserPath (Join-Path $dest 'cmd')
+    return (Test-Path (Join-Path $dest 'cmd\git.exe'))
 }
 
 # 1. Applications
@@ -44,18 +81,18 @@ if (-not $SkipApps) {
     if ($useClaude) {
         $claudeExe = Join-Path $env:LOCALAPPDATA 'AnthropicClaude\claude.exe'
         if (Test-Path $claudeExe) { Done 'Claude Desktop already installed (version left alone: it updates itself)' }
-        else { Winget-Install 'Anthropic.Claude' 'Claude Desktop'; Done 'Claude Desktop installed' }
+        elseif (Winget-Install 'Anthropic.Claude' 'Claude Desktop') { Done 'Claude Desktop installed' } else { Todo 'Claude Desktop: no per-user install; ask IT' }
     }
     if ($useGoose) {
-        Winget-Install 'AgenticAIFoundation.gooseDesktop' 'goose Desktop'; Done 'goose Desktop installed (or already there)'
+        if (Winget-Install 'AgenticAIFoundation.gooseDesktop' 'goose Desktop') { Done 'goose Desktop installed (or already there)' } else { Todo 'goose Desktop: no per-user install; ask IT to deploy it' }
     }
     if (Get-Command uv -ErrorAction SilentlyContinue) { Done 'uv already installed' }
-    else { Winget-Install 'astral-sh.uv' 'uv'; Done 'uv installed' }
+    elseif (Winget-Install 'astral-sh.uv' 'uv') { Done 'uv installed' } else { Todo 'uv not installed' }
     if (Get-Command git -ErrorAction SilentlyContinue) { Done 'Git already installed' }
-    else { Winget-Install 'Git.Git' 'Git'; Done 'Git installed' }
+    elseif ((Winget-Install 'Git.Git' 'Git') -or (Install-GitUser)) { Done 'Git installed (per user)' } else { Todo 'Git not installed' }
     if ($WithCli) {
         if (Get-Command claude -ErrorAction SilentlyContinue) { Done 'Claude Code already installed' }
-        else { Winget-Install 'Anthropic.ClaudeCode' 'Claude Code'; Done 'Claude Code installed' }
+        elseif (Winget-Install 'Anthropic.ClaudeCode' 'Claude Code') { Done 'Claude Code installed' } else { Todo 'Claude Code not installed' }
     }
 } else { Done 'Applications skipped (-SkipApps)' }
 
@@ -132,7 +169,7 @@ if ($useGoose -and -not $SkipMcp) {
     Step 'goose: course MCP servers'
     if (-not $SkipApps) {
         if (Get-Command npx -ErrorAction SilentlyContinue) { Done 'Node.js already installed' }
-        else { Winget-Install 'OpenJS.NodeJS.LTS' 'Node.js LTS'; Done 'Node.js LTS installed' }
+        elseif (Install-NodeUser) { Done 'Node.js LTS installed per user (zip, no admin)' } else { Todo 'Node.js not installed' }
     }
     if (-not (Get-Command npx -ErrorAction SilentlyContinue)) { Todo 'npx not on PATH: browser and Outlook extensions need Node.js (open a new PowerShell and run again)' }
     $uvCmd = (Get-Command uv -ErrorAction SilentlyContinue).Source

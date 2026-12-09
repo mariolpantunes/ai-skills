@@ -1,10 +1,10 @@
 # Install
 
 ```
-powershell -ExecutionPolicy Bypass -File install\install.ps1 -Agent goose
+powershell -ExecutionPolicy Bypass -File install\install.ps1
 ```
 
-With `-Agent goose` (or `both`) the script also installs the course MCP servers and registers them in goose **switched off**.
+The default agent is goose (`-Agent claude` or `both` for Claude). With goose the script also installs the course MCP servers and registers them in goose **switched off**.
 The built-in Extension Manager turns one on when a task needs it; you can also switch it on in Extensions.
 Switch it off again when the task is done.
 `-SkipMcp` skips this step.
@@ -12,7 +12,8 @@ On a new PC goose has no configuration yet: start goose once, pick the provider,
 
 ## Manual setup
 
-Needs [uv](https://docs.astral.sh/uv/), Git and Node.js 20 or newer (`winget install OpenJS.NodeJS.LTS`).
+Needs [uv](https://docs.astral.sh/uv/), Git and Node.js 20 or newer.
+On a managed PC nothing may need administrator rights: `winget install --scope user ...` where the package has a per-user installer; the Node.js and Git winget packages are machine-wide, so use the zip files (Node.js LTS from nodejs.org, MinGit from git-for-windows) unpacked under `%LOCALAPPDATA%\Programs` and added to the user PATH. The script does this itself.
 
 ### 1. Install the programs
 
