@@ -5,7 +5,8 @@
 #   ai\private\restored   restored results
 #   ai\work\masked        masked copies: the folder you give to Claude
 #   ai\tools, hints       masking tools and the hint files to paste
-# Run:  powershell -ExecutionPolicy Bypass -File install.ps1 [-Agent claude|goose|both] [-Source <git url or folder>] [-WithCli]
+# For goose it also installs the course MCP servers and registers them switched off (see README.md; -SkipMcp to skip).
+# Run:  powershell -ExecutionPolicy Bypass -File install.ps1 [-Agent claude|goose|both] [-Source <git url or folder>] [-WithCli] [-SkipMcp]
 # Windows PowerShell 5.1 compatible; plain ASCII on purpose.
 param(
     [string]$Source  = 'https://github.com/mariolpantunes/ai-skills',
@@ -14,7 +15,8 @@ param(
     [ValidateSet('claude','goose','both')][string]$Agent = 'claude',   # which agent app to set up
     [switch]$WithCli,
     [switch]$RegisterMcp,   # add the masked-reader MCP server to the agent config (backs it up first)
-    [switch]$SkipApps
+    [switch]$SkipApps,
+    [switch]$SkipMcp        # goose: do not install or register the course MCP servers
 )
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -102,6 +104,7 @@ foreach ($d in 'private\in', 'private\restored', 'work\masked', 'tools', 'hints'
 }
 Copy-Item (Join-Path $RepoDir 'plugins\privacy\skills\mask-sensitive\scripts\*.py') (Join-Path $AiHome 'tools') -Force
 Copy-Item (Join-Path $RepoDir 'plugins\privacy\mcp\masked_reader.py') (Join-Path $AiHome 'tools') -Force
+Copy-Item (Join-Path $RepoDir 'plugins\office\mcp\office_files.py') (Join-Path $AiHome 'tools') -Force
 Copy-Item (Join-Path $RepoDir 'install\tools\*.cmd') (Join-Path $AiHome 'tools') -Force
 Copy-Item (Join-Path $RepoDir 'hints\*') (Join-Path $AiHome 'hints') -Force
 $terms = Join-Path $AiHome 'private\terms.txt'
@@ -124,7 +127,58 @@ if ($useGoose) {
     Done "global hints in $hintsDst (open a new chat to load them)"
 }
 
-# 4b. masked-reader MCP server (opt-in): the agent reads documents only through masked text
+# 4b. goose: course MCP servers (pinned versions), registered switched OFF; the Extension Manager turns them on
+if ($useGoose -and -not $SkipMcp) {
+    Step 'goose: course MCP servers'
+    if (-not $SkipApps) {
+        if (Get-Command npx -ErrorAction SilentlyContinue) { Done 'Node.js already installed' }
+        else { Winget-Install 'OpenJS.NodeJS.LTS' 'Node.js LTS'; Done 'Node.js LTS installed' }
+    }
+    if (-not (Get-Command npx -ErrorAction SilentlyContinue)) { Todo 'npx not on PATH: browser and Outlook extensions need Node.js (open a new PowerShell and run again)' }
+    $uvCmd = (Get-Command uv -ErrorAction SilentlyContinue).Source
+    if (-not $uvCmd) { Todo 'uv not found: MCP servers not installed' }
+    else {
+        $office = 'git+https://github.com/rcarmo/python-office-mcp-server.git@429592566d604d223e0f9eb6b08047b76fe5500c'
+        & $uvCmd tool install $office
+        if ($LASTEXITCODE -ne 0) { Todo 'uv tool install office-mcp-server failed' } else { Done 'installed office-mcp-server' }
+        & $uvCmd tool update-shell
+        $bin = (& $uvCmd tool dir --bin | Out-String).Trim()
+        $q = { param($v) "'" + $v.Replace("'", "''") + "'" }   # YAML single-quoted scalar
+        # id, description (the Extension Manager picks by it), command, arguments
+        $mcp = @(
+            @('fetch', 'Read a public web page as text', 'uvx', @('mcp-server-fetch==2026.12.5')),
+            @('browsermcp', 'Drive your own Chrome tab: read pages, click, fill forms', 'npx', @('-y', '@browsermcp/mcp@2.5.0')),
+            @('office-files', 'Create, read and edit Word .docx, Excel .xlsx and PowerPoint .pptx files, no Office needed', $uvCmd, @('run', '--script', (Join-Path $AiHome 'tools\office_files.py'), (Join-Path $bin 'office-mcp-server.exe'))),
+            @('outlook', 'Read Outlook mail and calendar through Microsoft 365 (read-only, sign-in needed)', 'npx', @('-y', '@softeria/ms-365-mcp-server@0.202.0', '--preset', 'outlook', '--read-only'))
+        )
+        $cfg = Join-Path $gooseCfgDir 'config.yaml'
+        if (-not (Test-Path $cfg)) { Write-Host '  goose has no config yet: start goose once, pick the provider, then run this script again to register the extensions' -ForegroundColor Yellow }
+        else {
+            $lines = [IO.File]::ReadAllLines($cfg)
+            $block = New-Object System.Collections.Generic.List[string]
+            foreach ($m in $mcp) {
+                if ($lines -match ('^  ' + [regex]::Escape($m[0]) + ':\s*$')) { Done "$($m[0]) already in the goose config (left as it is)"; continue }
+                $argList = (@($m[3]) | ForEach-Object { & $q $_ }) -join ', '
+                foreach ($l in @("  $($m[0]):", '    enabled: false', '    type: stdio', "    name: $($m[0])", "    description: $(& $q $m[1])",
+                                 "    cmd: $(& $q $m[2])", "    args: [$argList]", '    timeout: 300')) { $block.Add($l) }
+            }
+            if ($block.Count) {
+                Copy-Item $cfg ("$cfg.bak-mcp-" + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+                $out = New-Object System.Collections.Generic.List[string]
+                $placed = $false
+                foreach ($l in $lines) {
+                    $out.Add($l)
+                    if (-not $placed -and $l -match '^extensions:\s*$') { $out.AddRange($block); $placed = $true }
+                }
+                if (-not $placed) { $out.Add('extensions:'); $out.AddRange($block) }
+                [IO.File]::WriteAllLines($cfg, $out, (New-Object Text.UTF8Encoding($false)))
+                Done "extensions registered, switched off, in $cfg (open a new chat)"
+            }
+        }
+    }
+}
+
+# 4c. masked-reader MCP server (opt-in): the agent reads documents only through masked text
 if ($RegisterMcp -and $useGoose) {
     Step 'Registering the masked-reader extension in goose'
     $uv = (Get-Command uv -ErrorAction SilentlyContinue).Source

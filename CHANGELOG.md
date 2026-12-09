@@ -5,6 +5,12 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 ## [Unreleased]
 
 ### Fixed
+- `office-files` runs through `plugins/office/mcp/office_files.py`: a top-level `oneOf` in four tool schemas made Qwen and GLM call them with no arguments.
+
+### Added
+- `install.ps1 -Agent goose` installs the course MCP servers (pinned; one `office-files` server for Word, Excel and PowerPoint) and registers them switched off; `-SkipMcp`; manual steps in `install/README.md`.
+
+### Fixed
 - `skills.py check` and `edit` refuse an unquoted description holding `: ` (invalid YAML: goose skipped such skills); found on winpc-6 with a real model.
 
 ### Fixed
