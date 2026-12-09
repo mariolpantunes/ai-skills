@@ -12,6 +12,8 @@ On a new PC goose has no configuration yet: start goose once, pick the provider,
 
 ## Manual setup
 
+On PCs where scripts are blocked and nothing may need administrator rights: [MANUAL.md](MANUAL.md) (EN) and [MANUAL.pt.md](MANUAL.pt.md) (PT-PT), step by step without `install.ps1`.
+
 Needs [uv](https://docs.astral.sh/uv/), Git and Node.js 20 or newer.
 On a managed PC nothing may need administrator rights: `winget install --scope user ...` where the package has a per-user installer; the Node.js and Git winget packages are machine-wide, so use the zip files (Node.js LTS from nodejs.org, MinGit from git-for-windows) unpacked under `%LOCALAPPDATA%\Programs` and added to the user PATH. The script does this itself.
 
